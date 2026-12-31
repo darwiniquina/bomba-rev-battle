@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="fil">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BOMBA: Rev Battle</title>
+<meta name="description" content="Rev your motor, wake the whole barangay, and beat whoever shows up. A 90-second game.">
+<meta name="theme-color" content="#0a0b26">
+<meta property="og:title" content="BOMBA: Rev Battle">
+<meta property="og:description" content="Rev your motor, wake the whole barangay, and beat whoever shows up.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23e8262f'/><path d='M57 8 20 58h26l-8 34 42-52H53z' fill='%23ffd23f'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Bungee&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<video id="camera" playsinline muted hidden></video>
+<canvas id="game" aria-label="Rev battle game. Hold space or touch the screen to rev."></canvas>
+
+<div id="hud" hidden>
+  <div class="top">
+    <div class="live"><b>LIVE</b><span id="viewers">0</span></div>
+    <div id="battle" hidden>
+      <div class="names"><span>IKAW</span><strong id="clock">14</strong><span id="rivalName"></span></div>
+      <div class="tug"><i id="tug"></i></div>
+    </div>
+  </div>
+  <div id="banner" role="status"></div>
+  <ul id="comments" aria-hidden="true"></ul>
+  <p id="hint"></p>
+</div>
+
+<div id="rideControls" hidden>
+  <button id="done" type="button">Done</button>
+  <button id="flip" type="button">Flip camera</button>
+  <div id="pipes" role="group" aria-label="Tambutso"></div>
+</div>
+<button id="mute" type="button" aria-pressed="false">Sound on</button>
+
+<main id="title" class="screen">
+  <h1>BOMBA</h1>
+  <p class="sub">Gisingin ang buong barangay.</p>
+  <ul class="how">
+    <li><b>Hold</b> anywhere, or Space, to rev.</li>
+    <li><b>Let go in the yellow</b> to make it bang.</li>
+    <li><b>Too much heat</b> and you stall in front of everyone.</li>
+  </ul>
+  <div class="choices">
+  <button id="start" class="go" type="button">Bombahin mo!</button>
+  <button id="startCamera" class="go alt" type="button">Rev with camera</button>
+  </div>
+  <p class="small">Camera mode is just you and the motor on your real street. Pick a tambutso and twist your phone like a throttle. Video stays on your device.</p>
+  <p id="problem" class="problem" role="alert"></p>
+</main>
+
+<section id="end" class="screen" hidden>
+  <p class="sub">Tapos na ang gabi. Ikaw ay...</p>
+  <h2 id="rank"></h2>
+  <dl>
+    <div><dt>Peak viewers</dt><dd id="endViewers"></dd></div>
+    <div><dt>Battles won</dt><dd id="endWins"></dd></div>
+    <div><dt>Best combo</dt><dd id="endCombo"></dd></div>
+  </dl>
+  <p id="best" class="small"></p>
+  <div class="choices">
+  <button id="again" class="go" type="button">Isa pa!</button>
+  <button id="swap" class="go alt" type="button">Rev with camera</button>
+  </div>
+  <p id="endProblem" class="problem" role="alert"></p>
+  <button id="share" class="plain" type="button">Share score</button>
+</section>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
