@@ -138,7 +138,7 @@ function begin(phase) {
   stopPreview();
   playerSound = new EngineSound(pipe.sound);
   $('title').hidden = $('end').hidden = true;
-  $('hud').hidden = false;
+  $('hud').hidden = $('menu').hidden = false;
   $('battle').hidden = true;
   $('hud').classList.toggle('solo', riding());
   $('rideControls').hidden = !riding();
@@ -183,17 +183,20 @@ function playPreview() {
 
 function openMenu(message = '') {
   G = freshGame('title');
-  particles = [];
-  $('hud').hidden = $('rideControls').hidden = $('end').hidden = true;
+  particles = []; rings = []; shouts = [];
+  $('hud').hidden = $('menu').hidden = $('rideControls').hidden = $('end').hidden = true;
   $('title').hidden = false;
   say(message);
 }
 
-function stopRide(message = '') {
+// Leaves any game or ride, from the Menu button or when the camera fails.
+function leaveToMenu(message = '') {
   camera.stop();
   setFrenzyVolume(false);
   playerSound?.stop();
-  playerSound = null;
+  rivalSound?.stop();
+  playerSound = rivalSound = null;
+  sfx.crowd(0);
   letGoOfEverything();
   openMenu(message);
 }
@@ -290,7 +293,7 @@ function finish() {
   $('endCombo').textContent = G.player.bestCombo;
   $('best').textContent = G.peak > best ? 'New record on this phone. Hindi proud ang mga kapitbahay.' : `Your record: ${best.toLocaleString('en')} viewers`;
   if (!navigator.userAgent.includes('Mobile')) $('best').textContent = $('best').textContent.replace('phone', 'device');
-  $('hud').hidden = true;
+  $('hud').hidden = $('menu').hidden = true;
   $('end').hidden = false;
   $('again').focus({ preventScroll: true });
 }
@@ -801,8 +804,8 @@ $('start').addEventListener('click', playInStreet);
 $('startCamera').addEventListener('click', (e) => playWithCamera(e.currentTarget));
 $('again').addEventListener('click', playInStreet);
 $('swap').addEventListener('click', (e) => playWithCamera(e.currentTarget));
-$('done').addEventListener('click', () => stopRide());
-$('change').addEventListener('click', () => openMenu());
+$('menu').addEventListener('click', () => leaveToMenu());
+$('toMenu').addEventListener('click', () => openMenu());
 for (const p of PIPES) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -822,7 +825,7 @@ $('flip').addEventListener('click', async (e) => {
   try {
     await camera.flip();
   } catch (error) {
-    stopRide(cameraProblem(error));
+    leaveToMenu(cameraProblem(error));
   } finally {
     button.disabled = false;
   }
@@ -834,21 +837,33 @@ $('mute').addEventListener('click', (e) => {
   e.currentTarget.blur();
   setMuted(muted);
 });
-$('share').addEventListener('click', async (e) => {
-  const button = e.currentTarget;
-  const text = `${rankFor(G.wins, G.peak)}! ${G.peak.toLocaleString('en')} viewers, ${G.wins}/3 panalo sa BOMBA: Rev Battle.`;
-  const url = location.origin + location.pathname;
+const GAME_URL = 'https://darwiniquina.github.io/bomba-rev-battle/'; // must match invite-qr.svg
+
+async function shareOrCopy(button, text, url) {
+  const label = button.textContent;
   try {
-    if (navigator.share) await navigator.share({ text, url });
-    else {
-      await navigator.clipboard.writeText(`${text} ${url}`);
-      button.textContent = 'Copied!';
-      setTimeout(() => { button.textContent = 'Share score'; }, 1600);
-    }
+    if (navigator.share) return await navigator.share({ text, url });
+    await navigator.clipboard.writeText(`${text} ${url}`);
+    button.textContent = 'Copied!';
   } catch (error) {
-    if (error.name !== 'AbortError') button.textContent = 'Sharing is blocked here';
+    if (error.name === 'AbortError') return;
+    button.textContent = 'Sharing is blocked here';
   }
-});
+  button.disabled = true;
+  setTimeout(() => { button.textContent = label; button.disabled = false; }, 1600);
+}
+
+for (const button of document.querySelectorAll('.invite')) {
+  button.addEventListener('click', () => { stopPreview(); $('invite').showModal(); });
+}
+$('closeInvite').addEventListener('click', () => $('invite').close());
+$('invite').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }); // tap outside
+$('sendInvite').addEventListener('click', (e) => shareOrCopy(e.currentTarget, 'Pabilisan at palakasan ng bomba! Laro tayo:', GAME_URL));
+$('share').addEventListener('click', (e) => shareOrCopy(
+  e.currentTarget,
+  `${rankFor(G.wins, G.peak)}! ${G.peak.toLocaleString('en')} viewers, ${G.wins}/3 panalo sa BOMBA: Rev Battle.`,
+  GAME_URL,
+));
 
 // ---------- Loop ----------
 let last = 0, owed = 0;

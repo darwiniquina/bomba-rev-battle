@@ -32,12 +32,15 @@
 </div>
 
 <div id="rideControls" hidden>
-  <button id="done" type="button">Done</button>
   <button id="flip" type="button">Flip camera</button>
 </div>
-<button id="mute" type="button" aria-pressed="false">Sound on</button>
+<div class="corner">
+  <button id="menu" type="button" hidden>Menu</button>
+  <button id="mute" type="button" aria-pressed="false">Sound on</button>
+</div>
 
 <main id="title" class="screen">
+  <button class="invite" type="button">Invite friends</button>
   <h1>BOMBA</h1>
   <p class="sub">Gisingin ang buong barangay.</p>
   <ul class="how">
@@ -71,10 +74,22 @@
   </div>
   <p id="endProblem" class="problem" role="alert"></p>
   <div class="links">
-  <button id="change" class="plain" type="button">Change tambutso</button>
+  <button id="toMenu" class="plain" type="button">Main menu</button>
+  <button class="invite plain" type="button">Invite friends</button>
   <button id="share" class="plain" type="button">Share score</button>
   </div>
 </section>
+
+<dialog id="invite" aria-labelledby="inviteTitle">
+  <h2 id="inviteTitle">Tara, bomba!</h2>
+  <img src="invite-qr.svg" alt="QR code that opens the game" width="240" height="240">
+  <div>
+    <p>Scan with a phone camera to play.</p>
+    <p class="link">darwiniquina.github.io/bomba-rev-battle</p>
+    <button id="sendInvite" class="go" type="button">Share link</button>
+    <button id="closeInvite" class="plain" type="button">Close</button>
+  </div>
+</dialog>
 
 <script type="module" src="js/main.js"></script>
 </body>
