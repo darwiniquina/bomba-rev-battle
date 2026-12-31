@@ -2,7 +2,9 @@
 
 const CYCLES = 24; // engine cycles in each loop, so it doesn't sound like a repeating sample
 
-let ctx, master, echo, noise, crowdGain;
+const FRENZY_BOOST = 2.2; // higher is louder, but flattens every pipe into the same buzz
+
+let ctx, master, boost, echo, noise, crowdGain;
 let muted = false;
 
 function noiseBuffer(seconds) {
@@ -56,7 +58,18 @@ export function initAudio() {
   limiter.threshold.value = -12;
   limiter.ratio.value = 12;
   limiter.attack.value = 0.003;
-  master.connect(limiter).connect(ctx.destination);
+  // Frenzy pushes everything into this stage. It rounds off the peaks, so it gets
+  // much louder but can never go past full scale.
+  boost = ctx.createGain();
+  boost.gain.value = 1 / 4;
+  const ceiling = ctx.createWaveShaper();
+  const curve = new Float32Array(4097);
+  for (let i = 0; i < curve.length; i++) {
+    const x = (i / 2048 - 1) * 4, a = Math.abs(x);
+    curve[i] = Math.sign(x) * (a < 0.7 ? a : 0.7 + 0.28 * Math.tanh((a - 0.7) / 0.28));
+  }
+  ceiling.curve = curve;
+  master.connect(limiter).connect(boost).connect(ceiling).connect(ctx.destination);
 
   // Short slapback: sound bouncing off the houses.
   echo = ctx.createDelay(0.5);
@@ -86,6 +99,10 @@ export function initAudio() {
 export function setMuted(value) {
   muted = value;
   if (ctx) master.gain.setTargetAtTime(muted ? 0 : 0.75, ctx.currentTime, 0.02);
+}
+
+export function setFrenzyVolume(on) {
+  if (ctx) boost.gain.setTargetAtTime((on ? FRENZY_BOOST : 1) / 4, ctx.currentTime, on ? 0.12 : 0.05);
 }
 
 export function pauseAudio(paused) {
@@ -138,7 +155,7 @@ export class EngineSound {
     this.scream.frequency.setTargetAtTime(hz * s.whine, now, 0.015);
     this.screamGain.gain.setTargetAtTime(Math.max(0, rpm - 0.35) * s.scream, now, 0.02);
     this.tone.frequency.setTargetAtTime(s.dark + rpm * (s.bright - s.dark) * (throttle ? 1 : 0.5), now, 0.03);
-    const loud = rpm < 0.05 ? 0 : 0.07 + 0.6 * rpm ** 1.7;
+    const loud = rpm < 0.05 ? 0 : 0.07 + 0.6 * Math.min(rpm, 1) ** 1.7;
     this.gain.gain.setTargetAtTime(loud * volume * s.volume, now, 0.02);
   }
 
@@ -199,6 +216,10 @@ export const sfx = {
     for (let i = 0; i < crackles; i++) {
       burst({ from: (1500 + Math.random() * 1500) * bang.pitch, gain: 0.5 * bang.gain, time: 0.05, delay: 0.1 + i * 0.06 + Math.random() * 0.03 });
     }
+  },
+  frenzy() {
+    tone({ type: 'sawtooth', from: 180, to: 1400, gain: 0.3, time: 0.6, attack: 0.05 });
+    burst({ from: 400, to: 6000, q: 0.8, gain: 0.7, time: 0.7 });
   },
   stall() {
     tone({ type: 'sawtooth', from: 160, to: 28, gain: 0.35, time: 0.7 });

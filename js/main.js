@@ -1,5 +1,5 @@
 import { Engine, Rival, STYLES, BATTLE_TIME, KNOCKOUT_LEAD, ROUND_SKILL, SKILL_NUDGE, viewersFor, rankFor } from './sim.js';
-import { initAudio, setMuted, pauseAudio, EngineSound, sfx } from './audio.js';
+import { initAudio, setMuted, setFrenzyVolume, pauseAudio, EngineSound, sfx } from './audio.js';
 import { camera, cameraProblem } from './camera.js';
 import { PIPES, OPEN_PIPE } from './pipes.js';
 import * as art from './art.js';
@@ -30,8 +30,18 @@ let hy = 288, half = 330, dash; // horizon height, half the street's width, hand
 let street, G;
 let crowd = [], particles = [], rings = [], shouts = [];
 let time = 0, shake = 0, shownViewers = 0, twistShown = 0;
+// Private browsing can block storage; the game just forgets things then.
+function saved(key, value) {
+  try {
+    if (value !== undefined) localStorage.setItem(key, value);
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 let playerSound = null, rivalSound = null;
-let pipe = OPEN_PIPE; // what's fitted now; only camera mode lets you change it
+let pipe = PIPES.find((p) => p.id === saved('bomba-pipe')) ?? OPEN_PIPE; // picked in the menu, used in both modes
 
 // ---------- Input ----------
 const pointers = new Set(), keys = new Set();
@@ -104,7 +114,7 @@ function freshGame(phase) {
   return {
     phase, t: 0, round: 0, order, wins: 0, nudge: 0,
     hype: 0.04, peak: 0, excite: 0, laugh: 0, pops: 0,
-    player: new Engine(), duck: 0, blast: 0,
+    player: new Engine(phase === 'ride' ? 'endless' : 'timed'), frenzies: 0, nextBang: 0, duck: 0, blast: 0, fire: 0,
     rival: null, tita: null, bubble: null, nextChat: 1, limiterBuzz: 0,
     clock: 0, count: 0, tanodZ: null, freeTime: 7,
   };
@@ -125,37 +135,67 @@ function begin(phase) {
   playerSound?.stop();
   rivalSound?.stop();
   rivalSound = null;
-  if (phase === 'free') pipe = OPEN_PIPE;
-  fitPipe(pipe);
+  stopPreview();
+  playerSound = new EngineSound(pipe.sound);
   $('title').hidden = $('end').hidden = true;
   $('hud').hidden = false;
   $('battle').hidden = true;
   $('hud').classList.toggle('solo', riding());
   $('rideControls').hidden = !riding();
   $('hint').textContent = '';
+  $('banner').classList.remove('show');
   $('comments').replaceChildren();
   navigator.wakeLock?.request('screen').catch(() => {}); // twisting never touches the screen
   makeCrowd();
 }
 
-function fitPipe(next) {
+// ---------- Tambutso picker ----------
+let preview = null;
+
+function choosePipe(next) {
   pipe = next;
-  playerSound?.stop();
-  playerSound = new EngineSound(pipe.sound);
   for (const button of $('pipes').children) button.setAttribute('aria-pressed', button.dataset.pipe === pipe.id);
+}
+
+function stopPreview() {
+  if (!preview) return;
+  clearInterval(preview.timer);
+  preview.sound.stop();
+  preview = null;
+}
+
+// Two quick revs and a bang, so you can hear a pipe before you ride with it.
+function playPreview() {
+  initAudio();
+  stopPreview();
+  const engine = G.player;
+  const sound = new EngineSound(pipe.sound);
+  let t = 0;
+  preview = { sound, timer: setInterval(() => {
+    t += 0.03;
+    const throttle = t < 0.5 || (t > 0.85 && t < 1.4);
+    engine.rpm += throttle ? (1 - engine.rpm) * 0.14 : (0.14 - engine.rpm) * 0.08;
+    sound.set(engine.rpm, throttle);
+    if (Math.abs(t - 1.41) < 0.015) sfx.pop(true, pipe.bang);
+    if (t > 2.3) stopPreview();
+  }, 30) };
+}
+
+function openMenu(message = '') {
+  G = freshGame('title');
+  particles = [];
+  $('hud').hidden = $('rideControls').hidden = $('end').hidden = true;
+  $('title').hidden = false;
+  say(message);
 }
 
 function stopRide(message = '') {
   camera.stop();
+  setFrenzyVolume(false);
   playerSound?.stop();
   playerSound = null;
   letGoOfEverything();
-  G = freshGame('title');
-  particles = [];
-  pipe = OPEN_PIPE;
-  $('hud').hidden = $('rideControls').hidden = true;
-  $('title').hidden = false;
-  say(message);
+  openMenu(message);
 }
 
 function banner(text, seconds = 1.4) {
@@ -207,6 +247,7 @@ function startBattle() {
   for (const e of [G.player, G.rival.engine]) {
     e.points = 0;
     e.stalled = 0;
+    e.frenzy = 0; // everyone starts the battle fresh
     e.heat = Math.min(e.heat, 0.25);
   }
   G.titaAt = G.round > 0 ? BATTLE_TIME - 4 - Math.random() * 4 : -1;
@@ -237,14 +278,12 @@ function endBattle() {
 
 function finish() {
   setPhase('end');
+  setFrenzyVolume(false);
   playerSound.stop();
   rivalSound?.stop();
   sfx.crowd(0);
-  let best = 0;
-  try {
-    best = Number(localStorage.getItem('bomba-best')) || 0;
-    if (G.peak > best) localStorage.setItem('bomba-best', G.peak);
-  } catch { /* private browsing: just skip the record */ }
+  const best = Number(saved('bomba-best')) || 0;
+  if (G.peak > best) saved('bomba-best', G.peak);
   $('rank').textContent = rankFor(G.wins, G.peak);
   $('endViewers').textContent = G.peak.toLocaleString('en');
   $('endWins').textContent = `${G.wins} / 3`;
@@ -341,16 +380,17 @@ const shoutSpot = (isPlayer) => (isPlayer ? { x: W * (portrait ? 0.3 : 0.23), y:
 function react(events, isPlayer) {
   const spot = shoutSpot(isPlayer);
   for (const e of events) {
+    if (e.type === 'frenzy') startFrenzy();
     if (e.type === 'pop') {
       const power = clamp01(e.value / 3);
-      sfx.pop(e.perfect);
+      sfx.pop(e.perfect, isPlayer ? pipe.bang : OPEN_PIPE.bang);
       const word = isPlayer && e.combo > 2 ? `BOMBA x${e.combo}!` : e.perfect ? 'SWABE!' : pick(['BOMBA!', 'BRAAAP!', 'TAKTAK!']);
       shout(spot.x, spot.y, word, e.perfect ? '#ffd23f' : '#ff8a3c', 34 + power * 22);
       G.excite = Math.min(1, G.excite + 0.45);
       addHype(isPlayer ? 0.022 * e.value : 0.008);
       if (isPlayer) {
-        shake = Math.max(shake, 9 + power * 9);
-        G.blast = 0.7 + power * 0.3;
+        shake = Math.max(shake, (9 + power * 9) * pipe.power);
+        G.blast = Math.min(1, (0.7 + power * 0.3) * pipe.power);
         G.pops++;
         buzz(e.perfect ? [35, 25, 60] : 40);
         if (e.perfect && Math.random() < 0.4) chat('perfect');
@@ -371,8 +411,39 @@ function react(events, isPlayer) {
   }
 }
 
+function startFrenzy() {
+  G.frenzies++;
+  G.nextBang = 0;
+  banner('UNLI BOMBA!', 1.5);
+  sfx.frenzy();
+  if (!riding()) sfx.cheer(1.2);
+  buzz([60, 30, 60, 30, 140]);
+}
+
+// While it lasts: louder, non-stop backfires, and the view shakes apart.
+function frenzyEffects(dt) {
+  const e = G.player, on = e.frenzy > 0;
+  setFrenzyVolume(on);
+  G.fire = ease(G.fire, on ? 0.45 + 0.55 * clamp01(e.rpm - 0.6) : 0, 7, dt);
+  if (!on || !e.throttle) return;
+  shake = Math.max(shake, 11);
+  G.blast = Math.max(G.blast, 0.7);
+  G.nextBang -= dt;
+  if (G.nextBang <= 0) {
+    G.nextBang = 0.16 + Math.random() * 0.22;
+    G.blast = 1;
+    sfx.pop(false, pipe.bang);
+    buzz(45);
+  }
+  if (!riding()) {
+    G.excite = 1;
+    addHype(0.05 * dt);
+  }
+}
+
 function playerEffects(dt) {
   const e = G.player;
+  frenzyEffects(dt);
   shake = Math.max(shake, clamp01((e.rpm - 0.5) * 2) * 5 * pipe.power);
   G.blast = Math.max(0, G.blast - dt * 4);
   if (e.throttle && e.rpm > 0.94) G.blast = Math.max(G.blast, 0.35 * pipe.power);
@@ -436,6 +507,7 @@ function step(dt) {
 function updateRide(dt) {
   const e = G.player;
   for (const event of e.update(dt, throttleHeld())) {
+    if (event.type === 'frenzy') startFrenzy();
     if (event.type !== 'pop') continue;
     G.pops++;
     sfx.pop(event.perfect, pipe.bang);
@@ -448,7 +520,7 @@ function updateRide(dt) {
   playerEffects(dt);
   twistShown = ease(twistShown, e.throttle ? 1 : 0, 24, dt);
   playerSound?.set(e.rpm, e.throttle);
-  $('hint').textContent = G.pops >= 3 ? '' : `${camera.hasTwist ? 'Twist back' : 'Hold'} to rev, let go in the yellow`;
+  $('hint').textContent = G.frenzies ? '' : G.pops ? 'Yellow 3x in a row for unli bomba' : `${camera.hasTwist ? 'Twist back' : 'Hold'} to rev, let go in the yellow`;
 }
 
 function chatter(dt) {
@@ -460,8 +532,8 @@ function chatter(dt) {
 
 function updatePhase(dt) {
   if (G.phase === 'free') {
-    if (G.pops < 3 && !G.tita) {
-      $('hint').textContent = `Hold to rev, let go in the yellow (${G.pops}/3)`;
+    if (G.round === 0 && !G.frenzies && !G.tita) {
+      $('hint').textContent = G.pops ? 'Yellow 3x in a row for unli bomba' : 'Hold to rev, let go in the yellow';
     } else if (!G.tita) $('hint').textContent = '';
     if (G.round > 0 && !G.titaDone && G.t > 2.6) { G.titaDone = true; callTita('player'); }
     // Being loud attracts a challenger sooner.
@@ -622,6 +694,7 @@ function render(dt) {
   drawParticles('fire');
   g.restore();
 
+  if (G.fire > 0.02) art.drawFrenzy(g, W, H, W / 2, hy, G.fire * (calm ? 0.5 : 1), time);
   if (G.blast > 0) {
     art.glow(g, W, H * 0.9, W * 0.42 + 120, '255,110,25', G.blast * 0.75);
     art.glow(g, 0, H * 0.9, W * 0.3 + 80, '255,110,25', G.blast * 0.45);
@@ -729,12 +802,17 @@ $('startCamera').addEventListener('click', (e) => playWithCamera(e.currentTarget
 $('again').addEventListener('click', playInStreet);
 $('swap').addEventListener('click', (e) => playWithCamera(e.currentTarget));
 $('done').addEventListener('click', () => stopRide());
+$('change').addEventListener('click', () => openMenu());
 for (const p of PIPES) {
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.pipe = p.id;
   button.textContent = p.name;
-  button.addEventListener('click', () => { button.blur(); fitPipe(p); });
+  button.addEventListener('click', () => {
+    choosePipe(p);
+    saved('bomba-pipe', p.id);
+    playPreview();
+  });
   $('pipes').append(button);
 }
 $('flip').addEventListener('click', async (e) => {
@@ -784,6 +862,7 @@ function frame(now) {
 }
 
 G = freshGame('title');
+choosePipe(pipe);
 resize();
 window.addEventListener('resize', resize);
 // Fonts load in the background so slow data can't hold up the game. Repaint the store signs once they're here.
@@ -791,4 +870,4 @@ window.addEventListener('load', () => document.fonts?.load(`12px ${art.SIGN_FONT
 requestAnimationFrame((now) => { last = now; frame(now); });
 
 // Open the page with #debug to inspect or fast-forward the game from the console.
-if (location.hash === '#debug') window.bomba = { get game() { return G; }, get crowd() { return crowd; }, camera, keys, PIPES, fitPipe, step, render };
+if (location.hash === '#debug') window.bomba = { get game() { return G; }, get crowd() { return crowd; }, camera, keys, get pipe() { return pipe.id; }, get previewing() { return !!preview; }, step, render };

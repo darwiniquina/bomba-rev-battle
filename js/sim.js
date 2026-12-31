@@ -4,14 +4,23 @@
 export const SWEET = [0.8, 0.95];
 export const PERFECT = [0.865, 0.925];
 export const IDLE = 0.14;
+// Frenzy: this many yellows in a row removes the rev limiter for a while.
+export const FRENZY_COMBO = 3;
+export const FRENZY_TIME = 4;
+const FRENZY_COAST = 1.2; // endless frenzy ends this long after letting go
+const FRENZY_RPM = 1.75;
+
 export const BATTLE_TIME = 14;
 export const KNOCKOUT_LEAD = 12;
 // Rival skill per round. Each win or loss nudges the next rival by SKILL_NUDGE.
-export const ROUND_SKILL = [0.18, 0.34, 0.5];
+export const ROUND_SKILL = [0.24, 0.38, 0.5];
 export const SKILL_NUDGE = 0.07;
 
 export class Engine {
-  constructor() {
+  // frenzy: 'none' (rivals), 'timed' (street battles) or 'endless' (camera mode: lasts while you keep revving)
+  constructor(frenzyMode = 'none') {
+    this.frenzyMode = frenzyMode;
+    this.frenzy = 0; // seconds left
     this.rpm = IDLE;
     this.heat = 0;
     this.stalled = 0;
@@ -44,6 +53,8 @@ export class Engine {
       return events;
     }
 
+    if (this.frenzy > 0) return this.updateFrenzy(dt, throttle, events);
+
     if (throttle && !this.throttle) this.pressPeak = this.rpm;
     if (!throttle && this.throttle) this.release(events);
     this.throttle = throttle;
@@ -73,6 +84,23 @@ export class Engine {
     return events;
   }
 
+  updateFrenzy(dt, throttle, events) {
+    this.throttle = throttle;
+    this.sincePop = 0; // the combo survives the frenzy
+    this.armed = false; // and letting go of it never counts as a miss
+    this.rpm += throttle ? (FRENZY_RPM - this.rpm) * 1.5 * dt : (IDLE - this.rpm) * 1.6 * dt;
+    this.heat = Math.max(0, this.heat - 0.15 * dt);
+    this.points += Math.max(0, this.rpm - 0.6) * 2 * dt;
+    if (throttle && this.frenzyMode === 'endless') this.frenzy = FRENZY_COAST;
+    else this.frenzy -= dt;
+    if (this.frenzy <= 0) {
+      this.frenzy = 0;
+      this.rpm = Math.min(this.rpm, 0.955);
+      events.push({ type: 'frenzyEnd' });
+    }
+    return events;
+  }
+
   release(events) {
     if (!this.armed) return;
     const peak = this.pressPeak;
@@ -90,6 +118,10 @@ export class Engine {
       const value = (1 + Math.min(this.combo - 1, 6) * 0.2) * (perfect ? 1.5 : 1);
       this.points += value;
       events.push({ type: 'pop', perfect, value, combo: this.combo });
+      if (this.frenzyMode !== 'none' && this.combo % FRENZY_COMBO === 0) {
+        this.frenzy = FRENZY_TIME;
+        events.push({ type: 'frenzy' });
+      }
     } else if (peak > 0.62) {
       this.combo = 0;
       events.push({ type: 'early' });
@@ -100,6 +132,7 @@ export class Engine {
   hit() {
     this.rpm = Math.min(this.rpm, 0.3);
     this.combo = 0;
+    this.frenzy = 0;
     this.throttle = false;
   }
 }

@@ -34,7 +34,6 @@
 <div id="rideControls" hidden>
   <button id="done" type="button">Done</button>
   <button id="flip" type="button">Flip camera</button>
-  <div id="pipes" role="group" aria-label="Tambutso"></div>
 </div>
 <button id="mute" type="button" aria-pressed="false">Sound on</button>
 
@@ -44,13 +43,16 @@
   <ul class="how">
     <li><b>Hold</b> anywhere, or Space, to rev.</li>
     <li><b>Let go in the yellow</b> to make it bang.</li>
+    <li><b>Three yellows in a row</b> for unli bomba. It gets very loud.</li>
     <li><b>Too much heat</b> and you stall in front of everyone.</li>
   </ul>
+  <p id="pipesLabel" class="label">Pick your tambutso</p>
+  <div id="pipes" role="group" aria-labelledby="pipesLabel"></div>
   <div class="choices">
   <button id="start" class="go" type="button">Bombahin mo!</button>
   <button id="startCamera" class="go alt" type="button">Rev with camera</button>
   </div>
-  <p class="small">Camera mode is just you and the motor on your real street. Pick a tambutso and twist your phone like a throttle. Video stays on your device.</p>
+  <p class="small">Camera mode is just you and the motor on your real street. Twist your phone like a throttle. Video stays on your device.</p>
   <p id="problem" class="problem" role="alert"></p>
 </main>
 
@@ -68,7 +70,10 @@
   <button id="swap" class="go alt" type="button">Rev with camera</button>
   </div>
   <p id="endProblem" class="problem" role="alert"></p>
+  <div class="links">
+  <button id="change" class="plain" type="button">Change tambutso</button>
   <button id="share" class="plain" type="button">Share score</button>
+  </div>
 </section>
 
 <script type="module" src="js/main.js"></script>

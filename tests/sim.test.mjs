@@ -19,6 +19,7 @@ function seeded(seed) {
 function person(error, rng) {
   let hold = false, aim = 0.88, wait = 0.3, resting = false;
   return (e) => {
+    if (e.frenzy > 0) return (hold = true);
     if (e.heat > 0.85) resting = true;
     if (e.heat < 0.6) resting = false;
     wait -= DT;
@@ -33,7 +34,7 @@ function person(error, rng) {
 
 function fight(style, skill, makePlayer, seed) {
   const rng = seeded(seed);
-  const p = new Engine(), r = new Engine();
+  const p = new Engine('timed'), r = new Engine();
   const ai = new Rival(style, skill, rng), play = makePlayer(rng);
   for (let t = BATTLE_TIME; t > 0; t -= DT) {
     p.update(DT, play(p));
@@ -120,4 +121,43 @@ test('twist pitch reads the same in portrait and both landscapes', () => {
   assert.ok(Math.abs(TwistGrip.pitch(60, 0, 0) - 60) < 0.01);
   assert.ok(Math.abs(TwistGrip.pitch(0, -60, 90) - 60) < 0.01);
   assert.ok(Math.abs(TwistGrip.pitch(0, 60, 270) - 60) < 0.01);
+});
+
+// Pops the engine n times in the yellow, then returns every event seen.
+function popTimes(e, n) {
+  const seen = [];
+  for (let i = 0; i < n; i++) {
+    while (e.rpm < 0.88) seen.push(...e.update(DT, true));
+    seen.push(...e.update(DT, false));
+    while (i < n - 1 && e.rpm > 0.4) seen.push(...e.update(DT, false));
+  }
+  return seen.map((x) => x.type);
+}
+
+test('three yellows in a row start a frenzy that passes redline without overheating', () => {
+  const e = new Engine('timed');
+  assert.deepEqual(popTimes(e, 2), ['pop', 'pop']);
+  assert.equal(e.frenzy, 0);
+  while (e.rpm > 0.4) e.update(DT, false);
+  assert.deepEqual(popTimes(e, 1), ['pop', 'frenzy']);
+  const seen = [];
+  let top = 0;
+  for (let i = 0; i < 60 * 4.2; i++) {
+    seen.push(...e.update(DT, true).map((x) => x.type));
+    top = Math.max(top, e.rpm);
+  }
+  assert.deepEqual(seen, ['frenzyEnd']);
+  assert.ok(top > 1.5);
+  assert.deepEqual(e.update(DT, false), [], 'letting go afterwards is not a miss');
+  assert.equal(e.combo, 3);
+});
+
+test('endless frenzy lasts while revving and ends after letting go; rivals never get one', () => {
+  const e = new Engine('endless');
+  popTimes(e, 3);
+  for (let i = 0; i < 60 * 60; i++) e.update(DT, true);
+  assert.ok(e.frenzy > 0 && e.rpm > 1.7 && e.stalled === 0);
+  for (let i = 0; i < 60 * 1.5; i++) e.update(DT, false);
+  assert.equal(e.frenzy, 0);
+  assert.ok(!popTimes(new Engine(), 6).includes('frenzy'));
 });

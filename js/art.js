@@ -1,5 +1,5 @@
 // All drawing. Coordinates are "street units": main.js scales them to the screen.
-import { SWEET } from './sim.js';
+import { SWEET, FRENZY_COMBO } from './sim.js';
 
 const TAU = Math.PI * 2;
 export const SIGN_FONT = '"Bungee", Impact, sans-serif';
@@ -652,6 +652,10 @@ export function drawGauge(g, x, y, R, e, time, { maxRpm = 12000, showHeat = true
   g.lineWidth = 3;
   g.stroke();
 
+  if (e.frenzy > 0) {
+    glow(g, x, y, R * 2.1, '255,120,20', 0.6 + 0.3 * Math.sin(time * 30));
+    disc(g, x, y, R + 11, Math.sin(time * 26) > 0 ? '#5a0d08' : '#3a0a0c');
+  }
   const inZone = e.throttle && e.rpm >= SWEET[0] && e.pressPeak <= SWEET[1];
   arc(R - 7, 0, SWEET[0], '#3f3868', 13);
   arc(R - 7, SWEET[0], SWEET[1], inZone ? '#fff27a' : '#ffc400', inZone ? 22 : 18);
@@ -659,7 +663,14 @@ export function drawGauge(g, x, y, R, e, time, { maxRpm = 12000, showHeat = true
   if (showHeat) arc(R - 23, 0, 1, 'rgba(255,255,255,.1)', 6);
   if (showHeat) arc(R - 23, 0, e.heat, e.heat > 0.75 ? (Math.sin(time * 22) > 0 ? '#ff3030' : '#ffd0c0') : '#ff8a3c', 6);
 
-  const a = angle(e.rpm);
+  // Three lamps: how many yellows in a row so far
+  for (let i = 0; i < FRENZY_COMBO; i++) {
+    const lit = e.frenzy > 0 || i < e.combo % FRENZY_COMBO;
+    disc(g, x + (i - 1) * 17, y - R * 0.42, 5.5, lit ? '#ffc400' : 'rgba(255,255,255,.16)');
+    if (lit) glow(g, x + (i - 1) * 17, y - R * 0.42, 17, '255,190,40', 0.8);
+  }
+  // Past the redline the needle slams against the stop
+  const a = angle(e.rpm) + (e.rpm > 1 ? Math.sin(time * 70) * 0.05 : 0);
   line(g, [x - Math.cos(a) * 11, y - Math.sin(a) * 11, x + Math.cos(a) * (R - 5), y + Math.sin(a) * (R - 5)], '#fff', 4.5);
   disc(g, x, y, 8, '#ff3030');
 
@@ -670,6 +681,20 @@ export function drawGauge(g, x, y, R, e, time, { maxRpm = 12000, showHeat = true
   g.fillStyle = '#fff';
   g.font = `17px ${SIGN_FONT}`;
   g.fillText(Math.round((e.rpm * maxRpm) / 100) * 100, x, y + R * 0.8);
+}
+
+// Heat streaks rushing out from the road ahead, over a burning edge.
+export function drawFrenzy(g, W, H, cx, cy, power, time) {
+  const edge = g.createRadialGradient(cx, cy, Math.min(W, H) * 0.35, cx, cy, Math.hypot(W, H) * 0.6);
+  edge.addColorStop(0, 'rgba(255,90,0,0)');
+  edge.addColorStop(1, `rgba(255,60,0,${0.6 * power})`);
+  g.fillStyle = edge;
+  g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.399, t = (time * (1.6 + (i % 5) * 0.25) + i * 0.37) % 1;
+    const from = 110 + t * W * 0.6, to = from + 50 + t * 170;
+    line(g, [cx + Math.cos(a) * from, cy + Math.sin(a) * from, cx + Math.cos(a) * to, cy + Math.sin(a) * to], `rgba(255,${190 + (i % 3) * 25},90,${(1 - t) * 0.6 * power})`, 2 + t * 4);
+  }
 }
 
 export function drawBubble(g, x, y, text, W) {
